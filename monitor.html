@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="GymCheck View">
+    <link id="appleTouchIcon" rel="apple-touch-icon" sizes="512x512" href="">
+    <link id="appFavicon" rel="icon" type="image/png" href="">
+    <title>GymCheck Monitor - Pantauan Real-Time Gym</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
+                    },
+                    colors: {
+                        obsidian: {
+                            950: '#070b14',
+                            900: '#0d1322',
+                            850: '#131b2e',
+                            800: '#1a253d',
+                            700: '#263454'
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+    <style>
+        @keyframes fadeSlideUp {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .animate-fade-up {
+            animation: fadeSlideUp 0.22s ease-out forwards;
+        }
+        @keyframes iconFloat {
+            0%, 100% {
+                transform: translateY(0) scale(1);
+            }
+            50% {
+                transform: translateY(-2.5px) scale(1.07);
+            }
+        }
+        .icon-anim-float {
+            display: inline-flex;
+            animation: iconFloat 2.4s ease-in-out infinite;
+        }
+        .pb-safe {
+            padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-obsidian-950 text-slate-100 antialiased selection:bg-emerald-400 selection:text-slate-950 overflow-x-hidden">
+    <!-- Toast Notifikasi -->
+    <div id="toastContainer" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none space-y-2"></div>
+
+    <!-- Modal Pengaturan Kode Room -->
+    <div id="syncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="w-full max-w-sm rounded-2xl bg-obsidian-900 border border-obsidian-700 p-5 shadow-2xl space-y-4 animate-fade-up">
+            <div>
+                <h3 class="text-base font-extrabold text-white">Kode Sinkronisasi Real-Time</h3>
+                <p class="text-xs text-slate-400 mt-1 leading-relaxed">
+                    Gunakan kode room yang sama persis dengan HP utama agar pantauan masuk secara real-time.
+                </p>
+            </div>
+            <div class="space-y-1.5">
+                <label for="syncRoomInput" class="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    ID / Kode Room
+                </label>
+                <input type="text" id="syncRoomInput" placeholder="contoh: mahesa-gym-room" class="w-full bg-obsidian-950 border border-obsidian-700 focus:border-emerald-400 rounded-xl px-3.5 py-2.5 text-sm font-bold text-white focus:outline-none">
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closeSyncModal()" class="px-4 py-2.5 rounded-xl bg-obsidian-850 hover:bg-obsidian-800 border border-obsidian-700 text-xs font-bold text-slate-200 transition">
+                    Tutup
+                </button>
+                <button type="button" onclick="saveSyncRoomFromModal()" class="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-xs font-extrabold text-slate-950 transition">
+                    Hubungkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Kontainer Utama Aplikasi (Read-Only Monitor) -->
+    <div class="min-h-screen flex flex-col w-full max-w-lg mx-auto px-3.5 sm:px-5 pt-3.5 pb-28">
+        <!-- Header Aplikasi -->
+        <header class="rounded-2xl bg-obsidian-900/95 border border-obsidian-800 p-3.5 sm:p-4 shadow-xl">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-black text-base shadow-lg shadow-emerald-500/20 shrink-0">
+                        GC
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <h1 class="text-base sm:text-lg font-black tracking-tight text-white truncate">GymCheck View</h1>
+                            <span id="liveSyncBadge" class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
+                                Menghubungkan...
+                            </span>
+                        </div>
+                        <p id="todaySubtitle" class="text-[11px] text-slate-400 mt-0.5 truncate">Memuat tanggal hari ini...</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="jumpToToday()" class="px-2.5 py-2 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 text-[11px] font-bold text-emerald-300 transition">
+                        Hari Ini
+                    </button>
+                    <button type="button" onclick="openSyncModal()" class="px-2.5 py-2 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 text-[11px] font-bold text-slate-200 transition">
+                        Room
+                    </button>
+                </div>
+            </div>
+
+            <!-- Strip Mingguan (Senin - Minggu) -->
+            <div class="mt-3.5 pt-3.5 border-t border-obsidian-800/80">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Minggu Terpilih</span>
+                    <span id="selectedDateBadge" class="text-[11px] font-bold text-emerald-300 truncate">-</span>
+                </div>
+                <div id="weekStrip" class="grid grid-cols-7 gap-1.5"></div>
+            </div>
+        </header>
+
+        <!-- Konten Halaman Aktif -->
+        <main class="mt-3.5 flex-1">
+            <!-- ==================== TAB 1: CATATAN (PANTAUAN SAJA) ==================== -->
+            <section id="view-log" class="space-y-4 animate-fade-up">
+                <div class="rounded-2xl bg-obsidian-900 border border-obsidian-800 p-5 sm:p-6 shadow-xl space-y-5">
+                    <div class="flex items-center justify-between gap-2 pb-3.5 border-b border-obsidian-800">
+                        <div>
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tanggal Pantauan</div>
+                            <div id="logDateTitle" class="text-sm font-extrabold text-white mt-0.5">-</div>
+                        </div>
+                        <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-obsidian-850 text-slate-300 border border-obsidian-700 shrink-0">
+                            Mode Pantau
+                        </span>
+                    </div>
+
+                    <!-- Pesan Status Utama Sesuai Kondisi di HP Satu Lagi -->
+                    <div id="statusMessageCard" class="rounded-2xl border p-5 text-center space-y-2.5 transition">
+                        <div id="statusMessageEmoji" class="text-3xl">🏋️‍♂️</div>
+                        <p id="statusMessageText" class="text-base sm:text-lg font-extrabold leading-relaxed text-white">
+                            Mahesa Belum Mengisi Program GYM nih cantik, Tolong Ingatkan yaa.....
+                        </p>
+                    </div>
+
+                    <!-- Ringkasan Detail Read-Only -->
+                    <div id="readOnlyDetailBox" class="hidden rounded-2xl bg-obsidian-950/80 border border-obsidian-800 p-4 space-y-3.5">
+                        <div id="roMusclesBlock" class="hidden space-y-2">
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Bagian Otot Dilatih</div>
+                            <div id="roMusclesList" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+
+                        <div id="roMetaBlock" class="hidden grid grid-cols-2 gap-2 text-xs">
+                            <div class="rounded-xl bg-obsidian-900 border border-obsidian-800 p-2.5">
+                                <div class="text-[10px] text-slate-400">Durasi</div>
+                                <div id="roDurationValue" class="font-extrabold text-white mt-0.5">-</div>
+                            </div>
+                            <div class="rounded-xl bg-obsidian-900 border border-obsidian-800 p-2.5">
+                                <div class="text-[10px] text-slate-400">Intensitas</div>
+                                <div id="roIntensityValue" class="font-extrabold text-emerald-300 mt-0.5">-</div>
+                            </div>
+                        </div>
+
+                        <div id="roIntakesBlock" class="hidden space-y-2">
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Asupan</div>
+                            <div id="roIntakesList" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+
+                        <div id="roReasonBlock" class="hidden rounded-xl bg-rose-500/10 border border-rose-500/25 p-3">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-rose-300">Keterangan Tidak Gym</div>
+                            <p id="roReasonText" class="text-xs text-rose-100 mt-1"></p>
+                        </div>
+
+                        <div id="roNoteBlock" class="hidden rounded-xl bg-obsidian-900 border border-obsidian-800 p-3">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Catatan</div>
+                            <p id="roNoteText" class="text-xs text-slate-200 mt-1"></p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==================== TAB 2: STATISTIK (HANYA GESER REKAP BULAN AKTIF) ==================== -->
+            <section id="view-stats" class="hidden space-y-4 animate-fade-up">
+                <div class="rounded-2xl bg-obsidian-900 border border-obsidian-800 p-4 flex items-center justify-between gap-2">
+                    <button type="button" onclick="shiftStatsMonth(-1)" aria-label="Bulan Sebelumnya" class="w-11 h-11 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 flex items-center justify-center text-base font-black text-white transition shrink-0">
+                        ←
+                    </button>
+                    <div class="text-center min-w-0">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Rekap Bulan Aktif</div>
+                        <h2 id="statsMonthLabel" class="text-base font-black text-white mt-0.5 truncate">-</h2>
+                        <p id="statsReferenceDateInfo" class="text-[11px] text-emerald-300 mt-0.5 truncate">-</p>
+                    </div>
+                    <button type="button" onclick="shiftStatsMonth(1)" aria-label="Bulan Berikutnya" class="w-11 h-11 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 flex items-center justify-center text-base font-black text-white transition shrink-0">
+                        →
+                    </button>
+                </div>
+
+                <div id="monthlySummaryCards" class="grid grid-cols-2 gap-2.5"></div>
+
+                <div class="rounded-2xl bg-obsidian-900 border border-obsidian-800 p-4 space-y-3">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-white">Frekuensi Kelompok Otot</h3>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Jumlah sesi pada minggu acuan & total bulan ini</p>
+                    </div>
+                    <div id="muscleStatsList" class="grid grid-cols-1 gap-2.5 pt-1"></div>
+                </div>
+            </section>
+
+            <!-- ==================== TAB 3: RIWAYAT (HANYA GESER KALENDER) ==================== -->
+            <section id="view-history" class="hidden space-y-4 animate-fade-up">
+                <div class="rounded-2xl bg-obsidian-900 border border-obsidian-800 p-4 space-y-3.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <button type="button" onclick="shiftCalendarMonth(-1)" aria-label="Bulan Sebelumnya" class="w-10 h-10 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 flex items-center justify-center text-sm font-black text-white transition">
+                            ←
+                        </button>
+                        <div class="text-center">
+                            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Kalender Pantauan</div>
+                            <h2 id="calendarMonthTitle" class="text-sm sm:text-base font-black text-white">-</h2>
+                        </div>
+                        <button type="button" onclick="shiftCalendarMonth(1)" aria-label="Bulan Berikutnya" class="w-10 h-10 rounded-xl bg-obsidian-850 active:scale-95 hover:bg-obsidian-800 border border-obsidian-700 flex items-center justify-center text-sm font-black text-white transition">
+                            →
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-7 gap-1 text-center text-[11px] font-bold text-slate-400">
+                        <div>Sen</div>
+                        <div>Sel</div>
+                        <div>Rab</div>
+                        <div>Kam</div>
+                        <div>Jum</div>
+                        <div>Sab</div>
+                        <div>Min</div>
+                    </div>
+
+                    <div id="calendarGrid" class="grid grid-cols-7 gap-1.5"></div>
+
+                    <div class="flex flex-wrap items-center justify-center gap-3 pt-2.5 border-t border-obsidian-800 text-[11px] text-slate-300">
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Nge-Gym (✓)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Rest Day (💤)</span>
+                        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span> Tidak Gym (✕)</span>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Footer Hak Cipta -->
+        <footer class="mt-6 pt-3 pb-2 text-center">
+            <p class="text-[11px] font-semibold text-slate-500 tracking-wide">
+                &copy; 2026 <span class="text-slate-300 font-bold">ORVA Developer</span>. All rights reserved.
+            </p>
+        </footer>
+    </div>
+
+    <!-- Bottom Navigation Bar -->
+    <nav aria-label="Menu Utama" class="fixed bottom-0 inset-x-0 z-40 bg-obsidian-950/92 backdrop-blur-md border-t border-obsidian-800/90 px-3.5 pt-2 pb-safe">
+        <div class="max-w-lg mx-auto grid grid-cols-3 gap-2">
+            <button type="button" id="tabBtn-log" onclick="switchTab('log')" class="py-2.5 px-2 rounded-2xl text-xs font-extrabold transition flex flex-col items-center justify-center gap-1 bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                </svg>
+                <span>Catatan</span>
+            </button>
+            <button type="button" id="tabBtn-stats" onclick="switchTab('stats')" class="py-2.5 px-2 rounded-2xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white hover:bg-obsidian-900">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 3v18h18"/>
+                    <path d="M18 17V9"/>
+                    <path d="M13 17V5"/>
+                    <path d="M8 17v-3"/>
+                </svg>
+                <span>Statistik</span>
+            </button>
+            <button type="button" id="tabBtn-history" onclick="switchTab('history')" class="py-2.5 px-2 rounded-2xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white hover:bg-obsidian-900">
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+                <span>Riwayat</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        // ==================== KONSTANTA & DATA REFERENSI ====================
+        const CACHE_STORAGE_KEY = 'gymcheck_monitor_cache_v1';
+        const ROOM_STORAGE_KEY = 'gymcheck_shared_room_v1';
+        const RELAY_BASE_URL = 'https://ntfy.sh';
+
+        const MUSCLE_GROUPS = [
+            'Chest', 'Shoulder', 'Back', 'Biceps', 'Triceps',
+            'Arm', 'Core', 'Legday', 'Traps', 'ABS'
+        ];
+
+        const MUSCLE_ICONS = {
+            Chest: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9c0-2 2-3 4-3h8c2 0 4 1 4 3v4c0 3-3 5-8 5s-8-2-8-5V9z"/><path d="M12 6v12"/></svg>`,
+            Shoulder: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6"/><path d="M7 14v4"/><path d="M17 14v4"/></svg>`,
+            Back: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5l6 4 6-4"/><path d="M7 10l5 4 5-4"/><path d="M12 4v16"/></svg>`,
+            Biceps: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16c-1.5-2-1-6 2-8 2-1.3 4.5-.5 5.5 1.5l1.5-1.5c1.5 1.5 2 4.5.5 6.5-1.5 2-5.5 3-9.5 1.5z"/></svg>`,
+            Triceps: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 6l-6 6v6"/><path d="M13 9c2.5 1 4 3.5 3 6"/></svg>`,
+            Arm: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17h12"/><path d="M8 17V9l4-3 4 3v8"/></svg>`,
+            Core: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/></svg>`,
+            Legday: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v7l-2 9"/><path d="M15 4v7l2 9"/></svg>`,
+            Traps: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16l6-7h6l6 7"/><path d="M9 9V5h6v4"/></svg>`,
+            ABS: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M12 4v16"/><path d="M7 9.5h10"/><path d="M7 14.5h10"/></svg>`
+        };
+
+        const MONTH_NAMES_ID = [
+            'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+        ];
+
+        const DAY_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+        const DAY_FULL_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+        function getTodayLocalISO() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function loadCachedLogs() {
+            try {
+                const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+                if (!raw) return {};
+                const parsed = JSON.parse(raw);
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch (err) {
+                return {};
+            }
+        }
+
+        function saveCachedLogs(logsObj) {
+            try {
+                localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(logsObj));
+            } catch (err) {
+                // Abaikan jika penyimpanan penuh
+            }
+        }
+
+        const initialToday = getTodayLocalISO();
+        const [initYear, initMonth] = initialToday.split('-').map(Number);
+
+        const state = {
+            activeTab: 'log',
+            selectedDate: initialToday,
+            statsYear: initYear,
+            statsMonth: initMonth - 1,
+            calendarYear: initYear,
+            calendarMonth: initMonth - 1,
+            roomId: localStorage.getItem(ROOM_STORAGE_KEY) || 'gymcheck-utama-room',
+            logs: loadCachedLogs(),
+            isLiveConnected: false
+        };
+
+        let streamAbortController = null;
+        let pollTimer = null;
+
+        // ==================== LOGO GC HOME SCREEN IPHONE ====================
+        function generateAppleHomeScreenIcon() {
+            try {
+                const size = 512;
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+
+                const grad = ctx.createLinearGradient(0, 0, size, size);
+                grad.addColorStop(0, '#34d399');
+                grad.addColorStop(1, '#0d9488');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, size, size);
+
+                ctx.fillStyle = '#070b14';
+                ctx.font = '900 220px Inter, system-ui, -apple-system, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('GC', size / 2, size / 2 + 12);
+
+                const dataUrl = canvas.toDataURL('image/png');
+                const appleIcon = document.getElementById('appleTouchIcon');
+                const favicon = document.getElementById('appFavicon');
+                if (appleIcon) appleIcon.href = dataUrl;
+                if (favicon) favicon.href = dataUrl;
+            } catch (err) {
+                // Abaikan jika gagal
+            }
+        }
+
+        // ==================== UTILITAS TANGGAL & TOAST ====================
+        function parseLocalISO(isoStr) {
+            const [y, m, d] = isoStr.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function formatLocalISO(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function formatIndonesianDate(isoStr) {
+            const d = parseLocalISO(isoStr);
+            return `${DAY_FULL_ID[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()]} ${d.getFullYear()}`;
+        }
+
+        function getYearMonthKey(year, monthZeroIndexed) {
+            return `${year}-${String(monthZeroIndexed + 1).padStart(2, '0')}`;
+        }
+
+        function getMondayToSundayRange(isoStr) {
+            const d = parseLocalISO(isoStr);
+            const dayOfWeek = d.getDay();
+            const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+            const monday = new Date(d);
+            monday.setDate(d.getDate() + diffToMonday);
+
+            const dates = [];
+            for (let i = 0; i < 7; i++) {
+                const cur = new Date(monday);
+                cur.setDate(monday.getDate() + i);
+                dates.push(formatLocalISO(cur));
+            }
+            return { startISO: dates[0], endISO: dates[6], dates };
+        }
+
+        function diffDaysBetweenISO(fromISO, toISO) {
+            const a = parseLocalISO(fromISO);
+            const b = parseLocalISO(toISO);
+            return Math.round((b - a) / (1000 * 60 * 60 * 24));
+        }
+
+        function escapeHtml(text) {
+            return String(text || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const colors = {
+                success: 'bg-emerald-500/95 text-slate-950 border-emerald-300',
+                error: 'bg-rose-500/95 text-white border-rose-300',
+                info: 'bg-sky-500/95 text-slate-950 border-sky-300'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto rounded-2xl border px-4 py-3 text-xs sm:text-sm font-extrabold shadow-xl animate-fade-up ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.2s ease';
+                setTimeout(() => toast.remove(), 220);
+            }, 2400);
+        }
+
+        // ==================== SINKRONISASI REAL-TIME LINTAS HP ====================
+        function getRelayTopic(roomKey) {
+            const clean = String(roomKey || 'gymcheck-utama-room').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+            return `gymcheck-orva-${clean}`;
+        }
+
+        function updateLiveSyncBadge(isLive, labelText = '') {
+            state.isLiveConnected = isLive;
+            const badge = document.getElementById('liveSyncBadge');
+            if (!badge) return;
+            if (isLive) {
+                badge.textContent = labelText || 'Live Sync';
+                badge.className = 'text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0';
+            } else {
+                badge.textContent = labelText || 'Cache Lokal';
+                badge.className = 'text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0';
+            }
+        }
+
+        function applyIncomingLogs(incomingLogs) {
+            const safeLogs = incomingLogs && typeof incomingLogs === 'object' ? incomingLogs : {};
+            state.logs = safeLogs;
+            saveCachedLogs(safeLogs);
+            renderAllActiveViews();
+        }
+
+        function processStreamJsonLine(lineStr) {
+            if (!lineStr || !lineStr.trim()) return;
+            try {
+                const evt = JSON.parse(lineStr.trim());
+                if (evt && evt.event === 'message' && typeof evt.message === 'string') {
+                    const parsed = JSON.parse(evt.message);
+                    if (parsed && parsed.type === 'GYMCHECK_SYNC_V1' && parsed.logs && typeof parsed.logs === 'object') {
+                        applyIncomingLogs(parsed.logs);
+                        updateLiveSyncBadge(true, 'Live Sync');
+                    }
+                }
+            } catch (err) {
+                // Abaikan baris keepalive atau non-JSON
+            }
+        }
+
+        async function pollRoomSnapshot(roomKey) {
+            if (!roomKey) return;
+            try {
+                const topic = getRelayTopic(roomKey);
+                const res = await fetch(`${RELAY_BASE_URL}/${encodeURIComponent(topic)}/json?poll=1&since=24h`, {
+                    cache: 'no-store'
+                });
+                if (!res.ok) return;
+                updateLiveSyncBadge(true, 'Live Sync');
+                const text = await res.text();
+                const lines = text.trim().split('\n').filter(Boolean);
+                for (let i = lines.length - 1; i >= 0; i--) {
+                    try {
+                        const evt = JSON.parse(lines[i]);
+                        if (evt && evt.event === 'message' && typeof evt.message === 'string') {
+                            const parsed = JSON.parse(evt.message);
+                            if (parsed && parsed.type === 'GYMCHECK_SYNC_V1' && parsed.logs && typeof parsed.logs === 'object') {
+                                applyIncomingLogs(parsed.logs);
+                                break;
+                            }
+                        }
+                    } catch (innerErr) {
+                        // Lewati baris rusak
+                    }
+                }
+            } catch (err) {
+                // Tetap pertahankan cache lokal jika gangguan jaringan sementara
+            }
+        }
+
+        async function startRoomConnection(roomKey) {
+            if (streamAbortController) {
+                streamAbortController.abort();
+                streamAbortController = null;
+            }
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+
+            await pollRoomSnapshot(roomKey);
+
+            pollTimer = setInterval(() => {
+                pollRoomSnapshot(roomKey);
+            }, 3500);
+
+            try {
+                const controller = new AbortController();
+                streamAbortController = controller;
+                const topic = getRelayTopic(roomKey);
+                const response = await fetch(`${RELAY_BASE_URL}/${encodeURIComponent(topic)}/json?since=10m`, {
+                    signal: controller.signal,
+                    cache: 'no-store'
+                });
+                if (!response.ok || !response.body) return;
+                updateLiveSyncBadge(true, 'Live Sync');
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                let buffer = '';
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const parts = buffer.split('\n');
+                    buffer = parts.pop() || '';
+                    for (const part of parts) {
+                        processStreamJsonLine(part);
+                    }
+                }
+            } catch (err) {
+                // Polling cadangan tetap berjalan
+            }
+        }
+
+        window.openSyncModal = function () {
+            const modal = document.getElementById('syncModal');
+            const input = document.getElementById('syncRoomInput');
+            if (input) input.value = state.roomId;
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        };
+
+        window.closeSyncModal = function () {
+            const modal = document.getElementById('syncModal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        };
+
+        window.saveSyncRoomFromModal = function () {
+            const input = document.getElementById('syncRoomInput');
+            const cleanRoom = (input && input.value ? input.value : '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '-');
+            if (!cleanRoom) {
+                showToast('Kode room tidak boleh kosong.', 'error');
+                return;
+            }
+            state.roomId = cleanRoom;
+            localStorage.setItem(ROOM_STORAGE_KEY, cleanRoom);
+            window.closeSyncModal();
+            startRoomConnection(cleanRoom);
+            showToast(`Terhubung ke room: ${cleanRoom}`, 'success');
+        };
+
+        // ==================== NAVIGASI & TANGGAL ====================
+        window.switchTab = function (tabName) {
+            state.activeTab = tabName;
+            ['log', 'stats', 'history'].forEach(v => {
+                const viewEl = document.getElementById(`view-${v}`);
+                const btnEl = document.getElementById(`tabBtn-${v}`);
+                if (viewEl) viewEl.classList.toggle('hidden', v !== tabName);
+                if (btnEl) {
+                    if (v === tabName) {
+                        btnEl.className = 'py-2.5 px-2 rounded-2xl text-xs font-extrabold transition flex flex-col items-center justify-center gap-1 bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20';
+                    } else {
+                        btnEl.className = 'py-2.5 px-2 rounded-2xl text-xs font-bold transition flex flex-col items-center justify-center gap-1 text-slate-300 hover:text-white hover:bg-obsidian-900';
+                    }
+                }
+            });
+
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            renderAllActiveViews();
+        };
+
+        window.selectDate = function (isoStr) {
+            state.selectedDate = isoStr;
+            const [y, m] = isoStr.split('-').map(Number);
+            state.statsYear = y;
+            state.statsMonth = m - 1;
+            state.calendarYear = y;
+            state.calendarMonth = m - 1;
+            renderAllActiveViews();
+        };
+
+        window.jumpToToday = function () {
+            window.selectDate(getTodayLocalISO());
+            window.switchTab('log');
+        };
+
+        function renderAllActiveViews() {
+            renderWeekStrip();
+            renderCatatanMonitor();
+            if (state.activeTab === 'stats') renderStats();
+            else if (state.activeTab === 'history') renderHistory();
+        }
+
+        // ==================== RENDER MENU CATATAN (PANTAUAN PESAN KHUSUS) ====================
+        function renderCatatanMonitor() {
+            const iso = state.selectedDate;
+            const badgeEl = document.getElementById('selectedDateBadge');
+            const titleEl = document.getElementById('logDateTitle');
+            const cardEl = document.getElementById('statusMessageCard');
+            const emojiEl = document.getElementById('statusMessageEmoji');
+            const textEl = document.getElementById('statusMessageText');
+
+            const detailBox = document.getElementById('readOnlyDetailBox');
+            const musclesBlock = document.getElementById('roMusclesBlock');
+            const musclesList = document.getElementById('roMusclesList');
+            const metaBlock = document.getElementById('roMetaBlock');
+            const durationVal = document.getElementById('roDurationValue');
+            const intensityVal = document.getElementById('roIntensityValue');
+            const intakesBlock = document.getElementById('roIntakesBlock');
+            const intakesList = document.getElementById('roIntakesList');
+            const reasonBlock = document.getElementById('roReasonBlock');
+            const reasonText = document.getElementById('roReasonText');
+            const noteBlock = document.getElementById('roNoteBlock');
+            const noteText = document.getElementById('roNoteText');
+
+            if (badgeEl) badgeEl.textContent = formatIndonesianDate(iso);
+            if (titleEl) titleEl.textContent = formatIndonesianDate(iso);
+
+            const entry = state.logs[iso];
+
+            if (!entry) {
+                if (cardEl) cardEl.className = 'rounded-2xl border border-amber-500/35 bg-amber-500/10 p-5 text-center space-y-2.5';
+                if (emojiEl) emojiEl.textContent = '🏋️‍♂️';
+                if (textEl) textEl.textContent = 'Mahesa Belum Mengisi Program GYM nih cantik, Tolong Ingatkan yaa.....';
+                if (detailBox) detailBox.classList.add('hidden');
+                return;
+            }
+
+            if (entry.status === 'gym') {
+                if (cardEl) cardEl.className = 'rounded-2xl border border-emerald-400/45 bg-emerald-500/15 p-5 text-center space-y-2.5';
+                if (emojiEl) emojiEl.textContent = '💪';
+                if (textEl) textEl.textContent = 'Hallo Cantik, Esa Udah isi ya 😜';
+            } else if (entry.status === 'skip') {
+                if (cardEl) cardEl.className = 'rounded-2xl border border-rose-400/45 bg-rose-500/15 p-5 text-center space-y-2.5';
+                if (emojiEl) emojiEl.textContent = '🤍';
+                if (textEl) textEl.textContent = 'Mungkin Mahesa Sibuk, Ada Halangan / Sakit, Tolong Kasih Semangat Ya Cantikk .......';
+            } else if (entry.status === 'rest') {
+                if (cardEl) cardEl.className = 'rounded-2xl border border-sky-400/45 bg-sky-500/15 p-5 text-center space-y-2.5';
+                if (emojiEl) emojiEl.textContent = '💤';
+                if (textEl) textEl.textContent = 'Saatnya Rest Cantiku hehehehe....';
+            } else {
+                if (cardEl) cardEl.className = 'rounded-2xl border border-amber-500/35 bg-amber-500/10 p-5 text-center space-y-2.5';
+                if (emojiEl) emojiEl.textContent = '🏋️‍♂️';
+                if (textEl) textEl.textContent = 'Mahesa Belum Mengisi Program GYM nih cantik, Tolong Ingatkan yaa.....';
+            }
+
+            let hasAnyDetail = false;
+
+            if (entry.status === 'gym' && Array.isArray(entry.muscles) && entry.muscles.length > 0) {
+                hasAnyDetail = true;
+                if (musclesBlock) musclesBlock.classList.remove('hidden');
+                if (musclesList) {
+                    musclesList.innerHTML = entry.muscles.map(m =>
+                        `<span class="px-2.5 py-1 rounded-lg bg-obsidian-900 border border-obsidian-700 text-xs font-bold text-emerald-300">${escapeHtml(m)}</span>`
+                    ).join('');
+                }
+            } else if (musclesBlock) {
+                musclesBlock.classList.add('hidden');
+            }
+
+            if (entry.status === 'gym') {
+                hasAnyDetail = true;
+                if (metaBlock) metaBlock.classList.remove('hidden');
+                if (durationVal) durationVal.textContent = entry.duration ? `${entry.duration} menit` : '-';
+                if (intensityVal) intensityVal.textContent = entry.intensity || 'Pas';
+            } else if (metaBlock) {
+                metaBlock.classList.add('hidden');
+            }
+
+            if (Array.isArray(entry.intakes) && entry.intakes.length > 0) {
+                hasAnyDetail = true;
+                if (intakesBlock) intakesBlock.classList.remove('hidden');
+                if (intakesList) {
+                    intakesList.innerHTML = entry.intakes.map(i =>
+                        `<span class="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-xs font-bold text-amber-300">${escapeHtml(i)}</span>`
+                    ).join('');
+                }
+            } else if (intakesBlock) {
+                intakesBlock.classList.add('hidden');
+            }
+
+            if (entry.status === 'skip' && entry.skipReason) {
+                hasAnyDetail = true;
+                if (reasonBlock) reasonBlock.classList.remove('hidden');
+                if (reasonText) reasonText.textContent = entry.skipReason;
+            } else if (reasonBlock) {
+                reasonBlock.classList.add('hidden');
+            }
+
+            if (entry.note) {
+                hasAnyDetail = true;
+                if (noteBlock) noteBlock.classList.remove('hidden');
+                if (noteText) noteText.textContent = entry.note;
+            } else if (noteBlock) {
+                noteBlock.classList.add('hidden');
+            }
+
+            if (detailBox) detailBox.classList.toggle('hidden', !hasAnyDetail);
+        }
+
+        function renderWeekStrip() {
+            const container = document.getElementById('weekStrip');
+            if (!container) return;
+
+            const week = getMondayToSundayRange(state.selectedDate);
+            const todayISO = getTodayLocalISO();
+
+            container.innerHTML = week.dates.map(iso => {
+                const d = parseLocalISO(iso);
+                const dayLabel = DAY_SHORT_ID[d.getDay()];
+                const dateNum = d.getDate();
+                const isSelected = iso === state.selectedDate;
+                const isToday = iso === todayISO;
+                const entry = state.logs[iso];
+
+                let badgeHtml = `<span class="w-4 h-4 rounded-full bg-obsidian-900 border border-obsidian-700/70"></span>`;
+                if (entry) {
+                    if (entry.status === 'gym') {
+                        badgeHtml = `<span class="w-4 h-4 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-black flex items-center justify-center">✓</span>`;
+                    } else if (entry.status === 'skip') {
+                        badgeHtml = `<span class="w-4 h-4 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">✕</span>`;
+                    } else if (entry.status === 'rest') {
+                        badgeHtml = `<span class="w-4 h-4 rounded-full bg-sky-400 text-slate-950 text-[8px] font-black flex items-center justify-center">💤</span>`;
+                    }
+                }
+
+                return `
+                    <button type="button" onclick="selectDate('${iso}')" class="py-2 px-1 rounded-xl border transition active:scale-95 flex flex-col items-center justify-center gap-1 ${isSelected ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-sm' : 'bg-obsidian-950/75 border-obsidian-800 text-slate-300 hover:border-obsidian-600'}">
+                        <span class="text-[10px] font-bold ${isToday ? 'text-emerald-300' : 'text-slate-400'}">${dayLabel}</span>
+                        <span class="text-xs font-black">${dateNum}</span>
+                        ${badgeHtml}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        // ==================== RENDER TAB 2: STATISTIK (HANYA GESER REKAP BULAN AKTIF) ====================
+        window.shiftStatsMonth = function (delta) {
+            let m = state.statsMonth + delta;
+            let y = state.statsYear;
+            while (m < 0) { m += 12; y -= 1; }
+            while (m > 11) { m -= 12; y += 1; }
+            state.statsYear = y;
+            state.statsMonth = m;
+            renderStats();
+        };
+
+        function getStatsWeekReferenceISO(year, monthZeroIndexed) {
+            const [selY, selM] = state.selectedDate.split('-').map(Number);
+            if (selY === year && selM - 1 === monthZeroIndexed) return state.selectedDate;
+            const todayISO = getTodayLocalISO();
+            const [todY, todM] = todayISO.split('-').map(Number);
+            if (todY === year && todM - 1 === monthZeroIndexed) return todayISO;
+            const ymPrefix = getYearMonthKey(year, monthZeroIndexed);
+            const logsInMonth = Object.keys(state.logs)
+                .filter(d => d.startsWith(ymPrefix))
+                .sort((a, b) => b.localeCompare(a));
+            return logsInMonth.length > 0 ? logsInMonth[0] : `${ymPrefix}-01`;
+        }
+
+        function getLastTrainedInfoForMuscle(muscle, beforeOrOnISO) {
+            const dates = Object.keys(state.logs)
+                .filter(d => d <= beforeOrOnISO && state.logs[d].status === 'gym' && Array.isArray(state.logs[d].muscles) && state.logs[d].muscles.includes(muscle))
+                .sort((a, b) => b.localeCompare(a));
+            if (dates.length === 0) return 'Belum pernah';
+            const diff = diffDaysBetweenISO(dates[0], beforeOrOnISO);
+            if (diff === 0) return 'Hari acuan';
+            if (diff === 1) return '1 hari lalu';
+            return `${diff} hari lalu`;
+        }
+
+        function renderStats() {
+            const year = state.statsYear;
+            const month = state.statsMonth;
+            const ymPrefix = getYearMonthKey(year, month);
+
+            const monthLabelEl = document.getElementById('statsMonthLabel');
+            const refInfoEl = document.getElementById('statsReferenceDateInfo');
+            const summaryContainer = document.getElementById('monthlySummaryCards');
+            const muscleListEl = document.getElementById('muscleStatsList');
+
+            const refISO = getStatsWeekReferenceISO(year, month);
+            const weekRange = getMondayToSundayRange(refISO);
+
+            if (monthLabelEl) monthLabelEl.textContent = `${MONTH_NAMES_ID[month]} ${year}`;
+            if (refInfoEl) {
+                const startD = parseLocalISO(weekRange.startISO);
+                const endD = parseLocalISO(weekRange.endISO);
+                refInfoEl.textContent = `Minggu acuan: ${startD.getDate()} ${MONTH_NAMES_ID[startD.getMonth()].slice(0, 3)} – ${endD.getDate()} ${MONTH_NAMES_ID[endD.getMonth()].slice(0, 3)}`;
+            }
+
+            const monthLogs = Object.values(state.logs).filter(item => item.date && item.date.startsWith(ymPrefix));
+            const gymLogs = monthLogs.filter(item => item.status === 'gym');
+            const restLogs = monthLogs.filter(item => item.status === 'rest');
+            const skipLogs = monthLogs.filter(item => item.status === 'skip');
+            const totalMinutes = gymLogs.reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
+
+            if (summaryContainer) {
+                summaryContainer.innerHTML = `
+                    <div class="rounded-2xl bg-obsidian-900 border border-emerald-500/30 p-3.5">
+                        <div class="text-[11px] font-bold text-emerald-300">Nge-Gym (✓)</div>
+                        <div class="text-2xl font-black text-white mt-1">${gymLogs.length} <span class="text-xs font-semibold text-slate-400">hari</span></div>
+                    </div>
+                    <div class="rounded-2xl bg-obsidian-900 border border-sky-500/30 p-3.5">
+                        <div class="text-[11px] font-bold text-sky-300">Rest Day (💤)</div>
+                        <div class="text-2xl font-black text-white mt-1">${restLogs.length} <span class="text-xs font-semibold text-slate-400">hari</span></div>
+                    </div>
+                    <div class="rounded-2xl bg-obsidian-900 border border-rose-500/30 p-3.5">
+                        <div class="text-[11px] font-bold text-rose-300">Tidak Gym (✕)</div>
+                        <div class="text-2xl font-black text-white mt-1">${skipLogs.length} <span class="text-xs font-semibold text-slate-400">hari</span></div>
+                    </div>
+                    <div class="rounded-2xl bg-obsidian-900 border border-amber-500/30 p-3.5">
+                        <div class="text-[11px] font-bold text-amber-300">Total Durasi</div>
+                        <div class="text-2xl font-black text-white mt-1">${totalMinutes} <span class="text-xs font-semibold text-slate-400">menit</span></div>
+                    </div>
+                `;
+            }
+
+            if (muscleListEl) {
+                const weekGymLogs = Object.values(state.logs).filter(
+                    item => item.status === 'gym' && weekRange.dates.includes(item.date)
+                );
+
+                muscleListEl.innerHTML = MUSCLE_GROUPS.map(muscle => {
+                    const monthCount = gymLogs.filter(item => Array.isArray(item.muscles) && item.muscles.includes(muscle)).length;
+                    const weekCount = weekGymLogs.filter(item => Array.isArray(item.muscles) && item.muscles.includes(muscle)).length;
+                    const lastTrained = getLastTrainedInfoForMuscle(muscle, refISO);
+
+                    return `
+                        <div class="rounded-xl bg-obsidian-950/80 border border-obsidian-800 p-3 space-y-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 flex items-center justify-center shrink-0 icon-anim-float">
+                                    ${MUSCLE_ICONS[muscle] || ''}
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="text-xs sm:text-sm font-extrabold text-white truncate">${muscle}</div>
+                                    <div class="text-[10px] text-slate-400 truncate">Terakhir: ${lastTrained}</div>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30">${weekCount}× minggu ini</span>
+                                <span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${monthCount}× bulan ini</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        // ==================== RENDER TAB 3: RIWAYAT (HANYA GESER KALENDER) ====================
+        window.shiftCalendarMonth = function (delta) {
+            let m = state.calendarMonth + delta;
+            let y = state.calendarYear;
+            while (m < 0) { m += 12; y -= 1; }
+            while (m > 11) { m -= 12; y += 1; }
+            state.calendarYear = y;
+            state.calendarMonth = m;
+            renderHistory();
+        };
+
+        function renderHistory() {
+            const year = state.calendarYear;
+            const month = state.calendarMonth;
+            const titleEl = document.getElementById('calendarMonthTitle');
+            const gridEl = document.getElementById('calendarGrid');
+
+            if (titleEl) titleEl.textContent = `${MONTH_NAMES_ID[month]} ${year}`;
+
+            if (gridEl) {
+                const firstDay = new Date(year, month, 1);
+                const startOffset = (firstDay.getDay() + 6) % 7;
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const todayISO = getTodayLocalISO();
+
+                let cellsHtml = '';
+                for (let i = 0; i < startOffset; i++) {
+                    cellsHtml += `<div class="h-11 rounded-xl bg-obsidian-950/30"></div>`;
+                }
+
+                for (let day = 1; day <= daysInMonth; day++) {
+                    const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                    const entry = state.logs[iso];
+                    const isToday = iso === todayISO;
+
+                    let dotHtml = `<span class="h-1.5"></span>`;
+                    if (entry) {
+                        if (entry.status === 'gym') dotHtml = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span>`;
+                        else if (entry.status === 'rest') dotHtml = `<span class="w-2 h-2 rounded-full bg-sky-400"></span>`;
+                        else if (entry.status === 'skip') dotHtml = `<span class="w-2 h-2 rounded-full bg-rose-400"></span>`;
+                    }
+
+                    cellsHtml += `
+                        <div class="h-11 rounded-xl border flex flex-col items-center justify-center gap-1 ${isToday ? 'bg-obsidian-850 border-emerald-500/40 text-emerald-200' : 'bg-obsidian-950/75 border-obsidian-800/80 text-slate-200'}">
+                            <span class="text-xs font-extrabold">${day}</span>
+                            ${dotHtml}
+                        </div>
+                    `;
+                }
+
+                gridEl.innerHTML = cellsHtml;
+            }
+        }
+
+        // ==================== INISIALISASI ====================
+        function initApp() {
+            generateAppleHomeScreenIcon();
+
+            const todayISO = getTodayLocalISO();
+            const todayObj = parseLocalISO(todayISO);
+            const subtitleEl = document.getElementById('todaySubtitle');
+            if (subtitleEl) {
+                subtitleEl.textContent = `Hari ini: ${DAY_FULL_ID[todayObj.getDay()]}, ${todayObj.getDate()} ${MONTH_NAMES_ID[todayObj.getMonth()]} ${todayObj.getFullYear()}`;
+            }
+
+            renderAllActiveViews();
+            startRoomConnection(state.roomId);
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initApp);
+        } else {
+            initApp();
+        }
+    </script>
+</body>
+</html>
