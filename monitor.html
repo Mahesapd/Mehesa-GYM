@@ -301,7 +301,8 @@
         // ==================== KONSTANTA & DATA REFERENSI ====================
         const CACHE_STORAGE_KEY = 'gymcheck_monitor_cache_v1';
         const ROOM_STORAGE_KEY = 'gymcheck_shared_room_v1';
-        const RELAY_BASE_URL = 'https://ntfy.sh';
+        const CLOUD_KV_BASE_URL = 'https://kvdb.io';
+        const CLOUD_KV_BUCKET = 'gymcheck_orva_sync_bucket_v1';
 
         const MUSCLE_GROUPS = [
             'Chest', 'Shoulder', 'Back', 'Biceps', 'Triceps',
@@ -371,7 +372,7 @@
             isLiveConnected: false
         };
 
-        let streamAbortController = null;
+        let lastAppliedLogsSignature = JSON.stringify(state.logs || {});
         let pollTimer = null;
 
         // ==================== LOGO GC HOME SCREEN IPHONE ====================
@@ -480,9 +481,14 @@
         }
 
         // ==================== SINKRONISASI REAL-TIME LINTAS HP ====================
-        function getRelayTopic(roomKey) {
+        function getSyncRecordKey(roomKey) {
             const clean = String(roomKey || 'gymcheck-utama-room').toLowerCase().replace(/[^a-z0-9-_]/g, '-');
             return `gymcheck-orva-${clean}`;
+        }
+
+        function getSyncEndpointUrl(roomKey) {
+            const key = encodeURIComponent(getSyncRecordKey(roomKey));
+            return `${CLOUD_KV_BASE_URL}/${CLOUD_KV_BUCKET}/${key}`;
         }
 
         function updateLiveSyncBadge(isLive, labelText = '') {
@@ -500,62 +506,40 @@
 
         function applyIncomingLogs(incomingLogs) {
             const safeLogs = incomingLogs && typeof incomingLogs === 'object' ? incomingLogs : {};
+            const nextSignature = JSON.stringify(safeLogs);
+            if (nextSignature === lastAppliedLogsSignature) return;
+            lastAppliedLogsSignature = nextSignature;
             state.logs = safeLogs;
             saveCachedLogs(safeLogs);
             renderAllActiveViews();
         }
 
-        function processStreamJsonLine(lineStr) {
-            if (!lineStr || !lineStr.trim()) return;
-            try {
-                const evt = JSON.parse(lineStr.trim());
-                if (evt && evt.event === 'message' && typeof evt.message === 'string') {
-                    const parsed = JSON.parse(evt.message);
-                    if (parsed && parsed.type === 'GYMCHECK_SYNC_V1' && parsed.logs && typeof parsed.logs === 'object') {
-                        applyIncomingLogs(parsed.logs);
-                        updateLiveSyncBadge(true, 'Live Sync');
-                    }
-                }
-            } catch (err) {
-                // Abaikan baris keepalive atau non-JSON
-            }
-        }
-
         async function pollRoomSnapshot(roomKey) {
             if (!roomKey) return;
             try {
-                const topic = getRelayTopic(roomKey);
-                const res = await fetch(`${RELAY_BASE_URL}/${encodeURIComponent(topic)}/json?poll=1&since=24h`, {
+                const url = `${getSyncEndpointUrl(roomKey)}?_t=${Date.now()}`;
+                const res = await fetch(url, {
                     cache: 'no-store'
                 });
-                if (!res.ok) return;
-                updateLiveSyncBadge(true, 'Live Sync');
-                const text = await res.text();
-                const lines = text.trim().split('\n').filter(Boolean);
-                for (let i = lines.length - 1; i >= 0; i--) {
-                    try {
-                        const evt = JSON.parse(lines[i]);
-                        if (evt && evt.event === 'message' && typeof evt.message === 'string') {
-                            const parsed = JSON.parse(evt.message);
-                            if (parsed && parsed.type === 'GYMCHECK_SYNC_V1' && parsed.logs && typeof parsed.logs === 'object') {
-                                applyIncomingLogs(parsed.logs);
-                                break;
-                            }
-                        }
-                    } catch (innerErr) {
-                        // Lewati baris rusak
+                if (!res.ok) {
+                    if (res.status === 404) {
+                        updateLiveSyncBadge(true, 'Menunggu Data');
+                    } else {
+                        updateLiveSyncBadge(false, 'Cache Lokal');
                     }
+                    return;
+                }
+                updateLiveSyncBadge(true, 'Live Sync');
+                const parsed = await res.json();
+                if (parsed && parsed.type === 'GYMCHECK_SYNC_V1' && parsed.logs && typeof parsed.logs === 'object') {
+                    applyIncomingLogs(parsed.logs);
                 }
             } catch (err) {
-                // Tetap pertahankan cache lokal jika gangguan jaringan sementara
+                updateLiveSyncBadge(false, 'Cache Lokal');
             }
         }
 
         async function startRoomConnection(roomKey) {
-            if (streamAbortController) {
-                streamAbortController.abort();
-                streamAbortController = null;
-            }
             if (pollTimer) {
                 clearInterval(pollTimer);
                 pollTimer = null;
@@ -565,36 +549,7 @@
 
             pollTimer = setInterval(() => {
                 pollRoomSnapshot(roomKey);
-            }, 3500);
-
-            try {
-                const controller = new AbortController();
-                streamAbortController = controller;
-                const topic = getRelayTopic(roomKey);
-                const response = await fetch(`${RELAY_BASE_URL}/${encodeURIComponent(topic)}/json?since=10m`, {
-                    signal: controller.signal,
-                    cache: 'no-store'
-                });
-                if (!response.ok || !response.body) return;
-                updateLiveSyncBadge(true, 'Live Sync');
-
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder('utf-8');
-                let buffer = '';
-
-                while (true) {
-                    const { value, done } = await reader.read();
-                    if (done) break;
-                    buffer += decoder.decode(value, { stream: true });
-                    const parts = buffer.split('\n');
-                    buffer = parts.pop() || '';
-                    for (const part of parts) {
-                        processStreamJsonLine(part);
-                    }
-                }
-            } catch (err) {
-                // Polling cadangan tetap berjalan
-            }
+            }, 2000);
         }
 
         window.openSyncModal = function () {
